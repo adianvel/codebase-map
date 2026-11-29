@@ -876,7 +876,7 @@ fn crosses_box(x1: f64, y1: f64, x2: f64, y2: f64, b: &Rect) -> bool {
 }
 
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn check_layout(diagrams: &[Diagram], geometry: &Value, errors: &mut Vec<String>) {
+fn check_layout(diagrams: &[Diagram<'_>], geometry: &Value, errors: &mut Vec<String>) {
     let g = Geometry::from(geometry);
     let n = js::num;
     for diagram in diagrams {
@@ -890,7 +890,7 @@ fn check_layout(diagrams: &[Diagram], geometry: &Value, errors: &mut Vec<String>
         // A diagram whose nodes the parser cannot see would pass every rule
         // below by accident, so say so rather than reporting a clean picture.
         if diagram.nodes.is_empty()
-            && regex!(r#"class="[^"]*(?-u:\b)diagram-node(?-u:\b)"#).is_match(&diagram.raw)
+            && regex!(r#"class="[^"]*(?-u:\b)diagram-node(?-u:\b)"#).is_match(diagram.raw)
         {
             errors.push(format!("{name}: diagram has diagram nodes but no <rect class=\"tile\">; the node shape in docs/diagram-geometry.md is what the fit rules measure"));
             continue;
@@ -973,7 +973,7 @@ fn check_layout(diagrams: &[Diagram], geometry: &Value, errors: &mut Vec<String>
 
         for label in &diagram.labels {
             let width = g.label_width(label.chars, label.font_size);
-            let (x1, x2) = match label.anchor.as_str() {
+            let (x1, x2) = match label.anchor {
                 "middle" => (label.x - width / 2.0, label.x + width / 2.0),
                 "end" => (label.x - width, label.x),
                 _ => (label.x, label.x + width),
@@ -1155,7 +1155,7 @@ fn normalized_path(d: &str) -> String {
 /// placed inside its tile, and (the rule that keeps the map honest) named by
 /// the index rather than assumed from how the repository looks.
 fn check_marks(
-    diagrams: &[Diagram],
+    diagrams: &[Diagram<'_>],
     errors: &mut Vec<String>,
     marks: Option<&Value>,
     backed: Option<&HashSet<String>>,
@@ -1199,7 +1199,7 @@ fn check_marks(
                 ));
             }
 
-            let Some(slug) = logo.slug.as_deref().filter(|s| !s.is_empty()) else {
+            let Some(slug) = logo.slug.filter(|s| !s.is_empty()) else {
                 errors.push(format!("{name}: a tile-logo has no data-tech; the check cannot tell which technology it claims"));
                 continue;
             };
@@ -1218,7 +1218,7 @@ fn check_marks(
                 errors.push(format!("{name}: the \"{slug}\" mark carries its own colour; the template sets one ink for every mark and a brand path is never recoloured"));
             }
 
-            match logo.path.as_deref().filter(|p| !p.is_empty()) {
+            match logo.path.filter(|p| !p.is_empty()) {
                 None => errors.push(format!("{name}: the \"{slug}\" mark has no <path d>; copy the vendored path into it")),
                 Some(path) if normalized_path(path) != normalized_path(&js::string(mark.get("path"))) => errors.push(format!(
                     "{name}: the \"{slug}\" mark is not the path in docs/technology-marks.json; copy it verbatim or drop the mark"

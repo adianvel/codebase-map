@@ -4,8 +4,11 @@
 //! Verifier needs to know about a drawn diagram (viewBox, nodes with
 //! footprints and technology marks, segmented edges, and labels) is extracted
 //! here, so the geometry and mark checks consume the model and never the raw
-//! markup. The footprint dimensions come from the supplied geometry
-//! (docs/diagram-geometry.json); without them a node falls back to its tile.
+//! markup. Strings stay borrowed from the report HTML. The footprint
+//! dimensions come from the supplied geometry (docs/diagram-geometry.json);
+//! without them a node falls back to its tile.
+
+use std::borrow::Cow;
 
 use serde_json::Value;
 
@@ -51,9 +54,9 @@ pub struct ViewBox {
 }
 
 /// A node's own label: `kind` is `title` or `subtitle`, `chars` its length.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct NodeLabel {
-    pub kind: String,
+    pub kind: &'static str,
     pub chars: usize,
     pub font_size: f64,
 }
@@ -65,22 +68,22 @@ pub struct Placement {
     pub scale: f64,
 }
 
-#[derive(Debug, Clone)]
-pub struct Logo {
-    pub slug: Option<String>,
+#[derive(Debug, Clone, Copy)]
+pub struct Logo<'a> {
+    pub slug: Option<&'a str>,
     pub has_colour: bool,
-    pub path: Option<String>,
+    pub path: Option<&'a str>,
     pub placed: Option<Placement>,
 }
 
 /// A tile plus the labels centred under it. `footprint` is what edges attach
 /// to and what must not overlap; `tile` is the drawn square.
 #[derive(Debug, Clone)]
-pub struct Node {
+pub struct Node<'a> {
     pub footprint: Rect,
     pub tile: Rect,
     pub labels: Vec<NodeLabel>,
-    pub logo: Option<Logo>,
+    pub logo: Option<Logo<'a>>,
     pub kind_code: bool,
 }
 
@@ -94,31 +97,31 @@ pub struct Segment {
 }
 
 #[derive(Debug, Clone)]
-pub struct Edge {
-    pub d: String,
+pub struct Edge<'a> {
+    pub d: &'a str,
     pub segments: Option<Vec<Segment>>,
 }
 
 /// An edge or boundary label; `chars` is the decoded length.
 #[derive(Debug, Clone)]
-pub struct Label {
-    pub content: String,
+pub struct Label<'a> {
+    pub content: Cow<'a, str>,
     pub chars: usize,
     pub font_size: f64,
     pub x: f64,
     pub y: f64,
-    pub anchor: String,
-    pub kind: String,
+    pub anchor: &'a str,
+    pub kind: &'a str,
 }
 
 #[derive(Debug, Clone)]
-pub struct Diagram {
+pub struct Diagram<'a> {
     pub view_box: Option<ViewBox>,
-    pub name: String,
-    pub nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
-    pub labels: Vec<Label>,
-    pub raw: String,
+    pub name: &'a str,
+    pub nodes: Vec<Node<'a>>,
+    pub edges: Vec<Edge<'a>>,
+    pub labels: Vec<Label<'a>>,
+    pub raw: &'a str,
 }
 
 macro_rules! regex {
@@ -198,25 +201,45 @@ fn class_of(tag: &str) -> Option<&str> {
 
 /// `<name` with an ASCII word boundary after the name, then the element
 /// through `end_tag` (inclusive). Non-greedy, same as `[\s\S]*?`.
-fn elements<'a>(html: &'a str, open: &str, end_tag: &str) -> Vec<&'a str> {
-    let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(rel) = find_needle(&html[from..], open) {
-        let at = from + rel;
-        let after = at + open.len();
-        let boundary = after >= html.len() || !ascii_word(html.as_bytes()[after] as char);
-        if !boundary {
-            from = at + 1;
-            continue;
-        }
-        let Some(end_rel) = find_needle(&html[after..], end_tag) else {
-            break;
-        };
-        let end = after + end_rel + end_tag.len();
-        out.push(&html[at..end]);
-        from = end;
+fn elements<'h, 'p>(html: &'h str, open: &'p str, end_tag: &'p str) -> Elements<'h, 'p> {
+    Elements {
+        html,
+        open,
+        end_tag,
+        from: 0,
     }
-    out
+}
+
+struct Elements<'h, 'p> {
+    html: &'h str,
+    open: &'p str,
+    end_tag: &'p str,
+    from: usize,
+}
+
+impl<'h, 'p> Iterator for Elements<'h, 'p> {
+    type Item = &'h str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let html = self.html;
+        while let Some(rel) = find_needle(&html[self.from..], self.open) {
+            let at = self.from + rel;
+            let after = at + self.open.len();
+            let boundary = after >= html.len() || !ascii_word(html.as_bytes()[after] as char);
+            if !boundary {
+                self.from = at + 1;
+                continue;
+            }
+            let Some(end_rel) = find_needle(&html[after..], self.end_tag) else {
+                self.from = html.len();
+                return None;
+            };
+            let end = after + end_rel + self.end_tag.len();
+            self.from = end;
+            return Some(&html[at..end]);
+        }
+        None
+    }
 }
 
 fn number_attribute(el: &str, name: &str) -> f64 {
@@ -239,13 +262,26 @@ fn transform_of(el: &str) -> Option<Placement> {
     })
 }
 
-fn decoded_text(raw: &str) -> String {
+/// Entity references become one `x`, matching the old replacement, and the
+/// common case (no `&`) borrows the original text.
+fn decoded_cow(raw: &str) -> Cow<'_, str> {
     if !raw.as_bytes().contains(&b'&') {
-        return raw.to_string();
+        Cow::Borrowed(raw)
+    } else {
+        Cow::Owned(
+            regex!(r"&(?:[a-z]+|#[0-9]+|#[xX][0-9a-fA-F]+);")
+                .replace_all(raw, "x")
+                .into_owned(),
+        )
     }
-    regex!(r"&(?:[a-z]+|#[0-9]+|#[xX][0-9a-fA-F]+);")
-        .replace_all(raw, "x")
-        .into_owned()
+}
+
+fn decoded_js_len(raw: &str) -> usize {
+    if !raw.as_bytes().contains(&b'&') {
+        js_len(raw)
+    } else {
+        js_len(decoded_cow(raw).as_ref())
+    }
 }
 
 /// Font sizes stated once in the report CSS. A label whose size the report does
@@ -330,7 +366,8 @@ fn segments_of(d: &str) -> Option<Vec<Segment>> {
         if command == 'Z' {
             continue;
         }
-        let mut args = Vec::new();
+        let mut args = [f64::NAN; 2];
+        let mut argc = 0usize;
         while i < bytes.len() && !path_command(bytes[i]) {
             if bytes[i] == b'-' || bytes[i].is_ascii_digit() || bytes[i] == b'.' {
                 let start = i;
@@ -347,7 +384,10 @@ fn segments_of(d: &str) -> Option<Vec<Segment>> {
                     }
                 }
                 if i > start {
-                    args.push(js::number(&d[start..i]));
+                    if argc < args.len() {
+                        args[argc] = js::number(&d[start..i]);
+                    }
+                    argc += 1;
                 } else {
                     i += 1;
                 }
@@ -355,10 +395,16 @@ fn segments_of(d: &str) -> Option<Vec<Segment>> {
                 i += 1;
             }
         }
-        let arg = |k: usize| args.get(k).copied().unwrap_or(f64::NAN);
-        if args.is_empty() {
+        if argc == 0 {
             return None;
         }
+        let arg = |k: usize| {
+            if k < argc {
+                args[k]
+            } else {
+                f64::NAN
+            }
+        };
         let (x, y) = match command {
             'M' | 'L' => (arg(0), arg(1)),
             'H' => (arg(0), cursor_y),
@@ -471,15 +517,14 @@ fn has_paint_attr(raw: &str) -> bool {
     false
 }
 
-fn parse_diagram(svg: &str, fonts: &StatedFontSizes, geometry: &Value) -> Diagram {
+fn parse_diagram<'a>(svg: &'a str, fonts: &StatedFontSizes, geometry: &Value) -> Diagram<'a> {
     let view_box = view_box_of(svg);
     let title = elements(svg, "<title", "</title>")
-        .into_iter()
         .next()
         .map(element_inner);
     let mut nodes = Vec::new();
     for block in elements(svg, "<a", "</a>") {
-        let Some(rect) = elements(block, "<rect", ">").into_iter().find(|tag| {
+        let Some(rect) = elements(block, "<rect", ">").find(|tag| {
             class_of(opening_tag(tag)).is_some_and(|class| has_ascii_word(class, "tile"))
         }) else {
             continue;
@@ -512,42 +557,36 @@ fn parse_diagram(svg: &str, fonts: &StatedFontSizes, geometry: &Value) -> Diagra
                 continue;
             };
             labels.push(NodeLabel {
-                kind: kind.to_string(),
-                chars: js_len(&decoded_text(element_inner(el))),
+                kind,
+                chars: decoded_js_len(element_inner(el)),
                 font_size,
             });
         }
 
         let logo = elements(block, "<g", "</g>")
-            .into_iter()
             .find(|el| {
                 class_of(opening_tag(el)).is_some_and(|class| has_ascii_word(class, "tile-logo"))
             })
             .map(|raw| {
                 let group = opening_tag(raw);
-                let path = elements(raw, "<path", ">").into_iter().find_map(|tag| {
-                    attribute(tag, "d")
-                        .filter(|d| !d.is_empty())
-                        .map(str::to_string)
-                });
+                let path = elements(raw, "<path", ">")
+                    .find_map(|tag| attribute(tag, "d").filter(|d| !d.is_empty()));
                 Logo {
-                    slug: attribute(group, "data-tech").map(str::to_string),
+                    slug: attribute(group, "data-tech"),
                     has_colour: has_paint_attr(raw),
                     path,
                     placed: transform_of(group),
                 }
             });
-        let kind_code = elements(block, "<text", "</text>")
-            .iter()
-            .chain(std::iter::once(&block))
-            .any(|el| {
-                class_of(opening_tag(el)).is_some_and(|class| has_ascii_word(class, "tile-mark"))
-                    || el.match_indices("class=\"").any(|(i, _)| {
-                        let value = &el[i + 7..];
-                        let value = &value[..value.find('"').unwrap_or(value.len())];
-                        has_ascii_word(value, "tile-mark")
-                    })
-            });
+        let tile_mark = |el: &str| {
+            class_of(opening_tag(el)).is_some_and(|class| has_ascii_word(class, "tile-mark"))
+                || el.match_indices("class=\"").any(|(i, _)| {
+                    let value = &el[i + 7..];
+                    let value = &value[..value.find('"').unwrap_or(value.len())];
+                    has_ascii_word(value, "tile-mark")
+                })
+        };
+        let kind_code = elements(block, "<text", "</text>").any(&tile_mark) || tile_mark(block);
         nodes.push(Node {
             footprint,
             tile,
@@ -566,10 +605,7 @@ fn parse_diagram(svg: &str, fonts: &StatedFontSizes, geometry: &Value) -> Diagra
             continue;
         };
         let segments = segments_of(d);
-        edges.push(Edge {
-            d: d.to_string(),
-            segments,
-        });
+        edges.push(Edge { d, segments });
     }
 
     let mut labels = Vec::new();
@@ -582,34 +618,33 @@ fn parse_diagram(svg: &str, fonts: &StatedFontSizes, geometry: &Value) -> Diagra
         let Some(font_size) = fonts.for_class(kind) else {
             continue;
         };
-        let content = decoded_text(element_inner(el));
+        let content = decoded_cow(element_inner(el));
         labels.push(Label {
-            chars: js_len(&content),
+            chars: js_len(content.as_ref()),
             content,
             font_size,
             x: number_attribute(tag, "x"),
             y: number_attribute(tag, "y"),
             anchor: attribute(tag, "text-anchor")
                 .filter(|a| !a.is_empty())
-                .unwrap_or("start")
-                .to_string(),
-            kind: kind.to_string(),
+                .unwrap_or("start"),
+            kind,
         });
     }
 
-    let name = title.map_or_else(|| "diagram".into(), |c| c.trim().to_string());
+    let name = title.map_or("diagram", str::trim);
     Diagram {
         view_box,
         name,
         nodes,
         edges,
         labels,
-        raw: svg.to_string(),
+        raw: svg,
     }
 }
 
 /// Every `<svg>` in the report except icon sprites, in document order.
-pub fn parse_diagrams(html: &str, geometry: &Value) -> Vec<Diagram> {
+pub fn parse_diagrams<'a>(html: &'a str, geometry: &Value) -> Vec<Diagram<'a>> {
     let fonts = StatedFontSizes::read(html);
     svg_blocks(html)
         .into_iter()
@@ -693,11 +728,7 @@ mod tests {
         );
         assert!(n.kind_code && n.logo.is_none());
         assert_eq!(
-            (
-                n.labels[0].kind.as_str(),
-                n.labels[0].chars,
-                n.labels[0].font_size
-            ),
+            (n.labels[0].kind, n.labels[0].chars, n.labels[0].font_size),
             ("title", 5, 13.0)
         );
     }
@@ -772,12 +803,10 @@ mod tests {
     fn a_logo_carries_slug_path_colour_and_placement() {
         let html = r#"<svg viewBox="0 0 9 9"><a><rect class="tile" x="0" y="0" width="60" height="60"/>
             <g class="tile-logo" data-tech="react" transform="translate(18, 18) scale(1)"><path d="M1 1"/></g></a></svg>"#;
-        let logo = parse_diagrams(html, &geometry())[0].nodes[0]
-            .logo
-            .clone()
-            .unwrap();
-        assert_eq!(logo.slug.as_deref(), Some("react"));
-        assert_eq!(logo.path.as_deref(), Some("M1 1"));
+        let diagrams = parse_diagrams(html, &geometry());
+        let logo = diagrams[0].nodes[0].logo.unwrap();
+        assert_eq!(logo.slug, Some("react"));
+        assert_eq!(logo.path, Some("M1 1"));
         assert!(!logo.has_colour);
         let placed = logo.placed.unwrap();
         assert_eq!((placed.x, placed.y, placed.scale), (18.0, 18.0, 1.0));

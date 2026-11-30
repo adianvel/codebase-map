@@ -178,6 +178,63 @@ fn a_later_rule_supplies_font_size_when_the_first_block_has_none() {
     );
 }
 
+const READ_ONLY: &str = "source-code download control";
+
+#[test]
+fn a_download_attribute_is_a_read_only_violation() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><a download href=\"src.zip\">src</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn a_download_word_inside_a_comment_is_not_a_control() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><!-- download href=\"src.zip\" -->",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().all(|e| !e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn an_uppercase_archive_link_is_a_read_only_violation() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><a href=\"SRC.ZIP\">src</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn a_gzip_name_is_not_an_archive_link() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><a href=\"notes.gzip\">notes</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().all(|e| !e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn a_non_ascii_page_still_reports_a_download_control() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><p>café</p><a download>src</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
 #[test]
 fn a_label_without_a_stated_font_size_is_not_budgeted() {
     let html = example()["architecture.html"].as_str().unwrap().replacen(

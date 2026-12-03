@@ -1134,16 +1134,69 @@ fn detect_technologies(index: &Value, marks: Option<&Value>) -> HashSet<String> 
         return HashSet::new();
     };
     let text = index_text(index);
-    list.iter()
-        .filter(|mark| {
-            mark.get("keywords")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .any(|token| names_token(&text, &js::string(Some(token)).to_lowercase()))
-        })
-        .map(|mark| js::string(mark.get("slug")))
-        .collect()
+    // Building one automaton costs more than a few `find`s on a small index.
+    // 12_000 chars is between the example report and the 200-node fixture.
+    if text.len() < 12_000 {
+        return list
+            .iter()
+            .filter(|mark| {
+                mark.get("keywords")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .any(|token| names_token(&text, &js::string(Some(token)).to_lowercase()))
+            })
+            .map(|mark| js::string(mark.get("slug")))
+            .collect();
+    }
+    let bytes = text.as_bytes();
+    let mut patterns = Vec::new();
+    let mut owners = Vec::new();
+    for mark in list {
+        let slug = js::string(mark.get("slug"));
+        let Some(keywords) = mark.get("keywords").and_then(Value::as_array) else {
+            continue;
+        };
+        for token in keywords {
+            let needle = js::string(Some(token)).to_lowercase();
+            if needle.is_empty() {
+                continue;
+            }
+            patterns.push(needle);
+            owners.push(slug.clone());
+        }
+    }
+    let mut found = HashSet::new();
+    if patterns.is_empty() {
+        return found;
+    }
+    if let Ok(automaton) = aho_corasick::AhoCorasick::new(&patterns) {
+        for mat in automaton.find_overlapping_iter(&text) {
+            let i = mat.pattern().as_usize();
+            if keyword_boundary(bytes, mat.start(), patterns[i].len()) {
+                found.insert(owners[i].clone());
+            }
+        }
+    }
+    for mark in list {
+        let Some(keywords) = mark.get("keywords").and_then(Value::as_array) else {
+            continue;
+        };
+        if keywords
+            .iter()
+            .any(|token| js::string(Some(token)).is_empty())
+            && names_token(&text, "")
+        {
+            found.insert(js::string(mark.get("slug")));
+        }
+    }
+    found
+}
+
+fn keyword_boundary(bytes: &[u8], at: usize, len: usize) -> bool {
+    let word = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    let before = if at == 0 { None } else { bytes.get(at - 1) };
+    !word(before) && !word(bytes.get(at + len))
 }
 
 fn normalized_path(d: &str) -> String {

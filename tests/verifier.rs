@@ -236,6 +236,39 @@ fn a_non_ascii_page_still_reports_a_download_control() {
 }
 
 #[test]
+fn an_unclosed_comment_does_not_hide_a_download() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><!-- <a download>src</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn whitespace_around_href_still_marks_an_archive() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><a href = \"notes.ZIP\">notes</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
+fn a_download_attribute_with_a_value_is_a_control() {
+    let html = example()["architecture.html"].as_str().unwrap().replacen(
+        "</style>",
+        "</style><a download=\"src\">src</a>",
+        1,
+    );
+    let errors = errors_with("architecture.html", Value::String(html));
+    assert!(errors.iter().any(|e| e.contains(READ_ONLY)), "{errors:?}");
+}
+
+#[test]
 fn a_label_without_a_stated_font_size_is_not_budgeted() {
     let html = example()["architecture.html"].as_str().unwrap().replacen(
         ".node-title {\n      fill: var(--text);\n      font-size: 13px;\n",

@@ -1,6 +1,6 @@
 # Rust rewrite of the report check
 
-Status: implemented on branch `rust-rewrite`.
+Status: implemented on `main`. The Node scripts are gone; `check-report` is the Rust binary. The verification record below is the snapshot from that rewrite, not the current test count.
 
 ## Grilling, answered from the repository
 

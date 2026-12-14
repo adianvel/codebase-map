@@ -198,7 +198,10 @@ silently preserving them.
 .
 ├── SKILL.md
 ├── README.md
+├── GLOSSARY.md
 ├── LICENSE
+├── benches/
+│   └── verify_report.rs  # Criterion bench for verify_report
 ├── docs/
 │   ├── diagram-geometry.md
 │   ├── diagram-geometry.json
@@ -216,8 +219,11 @@ silently preserving them.
 │   └── js.rs            # JavaScript number and string formatting kept from the Node check
 ├── tests/
 │   ├── cli.rs
-│   ├── verifier.rs
+│   ├── layout.rs
 │   ├── parity.rs
+│   ├── search.rs
+│   ├── speed.rs          # release tripwire for the 200-node map
+│   ├── verifier.rs
 │   └── fixtures/node-verifier-cases.jsonl
 ├── .github/
 │   └── workflows/
@@ -250,8 +256,9 @@ a parser helper — are stated once in `SKILL.md`, which owns the contract. The
 report's shape and palette live in `docs/report-template.html`, the coordinates
 in `docs/diagram-geometry.json` (explained in `docs/diagram-geometry.md`), the technology a tile may show in
 `docs/technology-marks.json`, and the `check-report` binary enforces the
-mechanical parts. CI runs it over the example report on every push and
-pull request.
+mechanical parts. CI formats, lints, and tests the crate, runs `check-report`
+on the example report, and runs the release 200-node speed tripwire, on every
+push and pull request.
 
 ## License
 

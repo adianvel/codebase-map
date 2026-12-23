@@ -175,7 +175,7 @@ fn attribute<'a>(el: &'a str, name: &str) -> Option<&'a str> {
 fn has_ascii_word(hay: &str, word: &str) -> bool {
     let bytes = hay.as_bytes();
     let needle = word.as_bytes();
-    if needle.is_empty() || !ascii_word(word.chars().next().unwrap()) {
+    if needle.is_empty() || !word.chars().next().is_some_and(ascii_word) {
         return false;
     }
     let mut from = 0;
@@ -797,6 +797,16 @@ mod tests {
         let html = r#"<svg viewBox="0 0 9 9"><a><rect class="tile" _x="3" x="90" y="2" width="3" height="4"/></a></svg>"#;
         let tile = &parse_diagrams(html, &Value::Null)[0].nodes[0].tile;
         assert_eq!(tile.x, 90.0);
+    }
+
+    #[test]
+    fn ascii_word_matching_respects_boundaries() {
+        assert!(has_ascii_word("a tile here", "tile"));
+        assert!(has_ascii_word("tile", "tile"));
+        assert!(!has_ascii_word("tiles", "tile"));
+        assert!(!has_ascii_word("my_tile", "tile"));
+        assert!(!has_ascii_word("a tile here", ""));
+        assert!(!has_ascii_word("a tile here", "-tile"));
     }
 
     #[test]

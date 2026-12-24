@@ -112,6 +112,19 @@ fn secret_shaped_literals_are_flagged() {
 }
 
 #[test]
+fn hyphenated_api_keys_are_flagged() {
+    for prefix in ["sk-proj-", "sk-ant-api03-"] {
+        let key = format!("{prefix}{}", "a1-_".repeat(10));
+        let errors = errors_with("evidence.md", json!(format!("key {key}")));
+        assert_eq!(
+            errors,
+            ["evidence.md looks like it contains a API key"],
+            "{prefix}"
+        );
+    }
+}
+
+#[test]
 fn a_glued_technology_word_does_not_back_the_mark() {
     let index = example_index()
         .to_string()

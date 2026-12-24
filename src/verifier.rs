@@ -1317,7 +1317,12 @@ const SECRET_PATTERNS: [(&str, &str); 5] = [
         r"(?-u:\b)xox[baprs]-[A-Za-z0-9-]{10,}(?-u:\b)",
         "Slack token",
     ),
-    (r"(?-u:\b)sk-[A-Za-z0-9]{20,}(?-u:\b)", "API key"),
+    // Project and Anthropic keys carry a hyphenated segment after `sk-` and
+    // mix `-`/`_` into the body, so the plain alphanumeric run misses them.
+    (
+        r"(?-u:\b)sk-(?:(?:proj-|ant-api[0-9]+-)[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})(?-u:\b)",
+        "API key",
+    ),
 ];
 
 // High-signal shapes only. The bare word "secret" is not evidence of a leak.

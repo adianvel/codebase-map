@@ -1310,7 +1310,9 @@ const SECRET_PATTERNS: [(&str, &str); 5] = [
     (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key block"),
     (r"(?-u:\b)AKIA[0-9A-Z]{16}(?-u:\b)", "AWS access key id"),
     (
-        r"(?-u:\b)gh[pousr]_[A-Za-z0-9]{20,}(?-u:\b)",
+        // Classic tokens are gh[pousr]_ plus alphanumerics; fine-grained
+        // PATs start github_pat_ and mix underscores into the body.
+        r"(?-u:\b)(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})(?-u:\b)",
         "GitHub token",
     ),
     (

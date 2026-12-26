@@ -112,6 +112,18 @@ fn secret_shaped_literals_are_flagged() {
 }
 
 #[test]
+fn fine_grained_github_tokens_are_flagged() {
+    // Fine-grained PATs use a github_pat_ prefix and mix underscores into
+    // the body, so the classic gh[pousr]_ shape never matches them.
+    let key = format!("github_pat_{}", "a1_B".repeat(10));
+    let errors = errors_with("evidence.md", json!(format!("token {key}")));
+    assert_eq!(
+        errors,
+        ["evidence.md looks like it contains a GitHub token"]
+    );
+}
+
+#[test]
 fn hyphenated_api_keys_are_flagged() {
     for prefix in ["sk-proj-", "sk-ant-api03-"] {
         let key = format!("{prefix}{}", "a1-_".repeat(10));

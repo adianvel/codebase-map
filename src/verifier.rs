@@ -1306,7 +1306,7 @@ fn check_marks(
     }
 }
 
-const SECRET_PATTERNS: [(&str, &str); 5] = [
+const SECRET_PATTERNS: [(&str, &str); 6] = [
     (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key block"),
     (r"(?-u:\b)AKIA[0-9A-Z]{16}(?-u:\b)", "AWS access key id"),
     (
@@ -1324,6 +1324,13 @@ const SECRET_PATTERNS: [(&str, &str); 5] = [
     (
         r"(?-u:\b)sk-(?:(?:proj-|ant-api[0-9]+-)[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})(?-u:\b)",
         "API key",
+    ),
+    // Stripe secret and restricted keys use underscores, so the hyphenated
+    // `sk-` shape above never matches them. Publishable `pk_` keys are not
+    // secrets and stay unflagged.
+    (
+        r"(?-u:\b)(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}(?-u:\b)",
+        "Stripe secret key",
     ),
 ];
 

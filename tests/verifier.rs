@@ -137,6 +137,23 @@ fn hyphenated_api_keys_are_flagged() {
 }
 
 #[test]
+fn stripe_secret_keys_are_flagged() {
+    for prefix in ["sk_live_", "sk_test_", "rk_live_"] {
+        let key = format!("{prefix}{}", "a1B2".repeat(8));
+        let errors = errors_with("evidence.md", json!(format!("key {key}")));
+        assert_eq!(
+            errors,
+            ["evidence.md looks like it contains a Stripe secret key"],
+            "{prefix}"
+        );
+    }
+    // Publishable keys are meant to ship in client code.
+    let key = format!("pk_live_{}", "a1B2".repeat(8));
+    let errors = errors_with("evidence.md", json!(format!("key {key}")));
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
 fn a_glued_technology_word_does_not_back_the_mark() {
     let index = example_index()
         .to_string()

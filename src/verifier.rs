@@ -1306,7 +1306,7 @@ fn check_marks(
     }
 }
 
-const SECRET_PATTERNS: [(&str, &str); 6] = [
+const SECRET_PATTERNS: [(&str, &str); 7] = [
     (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key block"),
     (r"(?-u:\b)AKIA[0-9A-Z]{16}(?-u:\b)", "AWS access key id"),
     (
@@ -1331,6 +1331,12 @@ const SECRET_PATTERNS: [(&str, &str); 6] = [
     (
         r"(?-u:\b)(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}(?-u:\b)",
         "Stripe secret key",
+    ),
+    // Google API keys are AIza plus exactly 35 characters, with `-` and
+    // `_` mixed into the body.
+    (
+        r"(?-u:\b)AIza[0-9A-Za-z_-]{35}(?-u:\b)",
+        "Google API key",
     ),
 ];
 

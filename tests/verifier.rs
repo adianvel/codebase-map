@@ -154,6 +154,21 @@ fn stripe_secret_keys_are_flagged() {
 }
 
 #[test]
+fn google_api_keys_are_flagged() {
+    // Google API keys are a fixed shape: AIza plus 35 characters that mix
+    // in `-` and `_`, so no other pattern here catches them.
+    let key = format!("AIza{}c3D", "a1B2".repeat(8));
+    let errors = errors_with("evidence.md", json!(format!("key {key}")));
+    assert_eq!(
+        errors,
+        ["evidence.md looks like it contains a Google API key"]
+    );
+    // A short AIza-prefixed word is not a key.
+    let errors = errors_with("evidence.md", json!("the AIza prefix"));
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
 fn a_glued_technology_word_does_not_back_the_mark() {
     let index = example_index()
         .to_string()

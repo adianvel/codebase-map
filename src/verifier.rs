@@ -879,6 +879,7 @@ fn crosses_box(x1: f64, y1: f64, x2: f64, y2: f64, b: &Rect) -> bool {
 fn check_layout(diagrams: &[Diagram<'_>], geometry: &Value, errors: &mut Vec<String>) {
     let g = Geometry::from(geometry);
     let n = js::num;
+    let node_class = regex!(r#"class="[^"]*(?-u:\b)diagram-node(?-u:\b)""#);
     for diagram in diagrams {
         let name = &diagram.name;
         let Some(vb) = diagram.view_box else {
@@ -889,9 +890,7 @@ fn check_layout(diagrams: &[Diagram<'_>], geometry: &Value, errors: &mut Vec<Str
         };
         // A diagram whose nodes the parser cannot see would pass every rule
         // below by accident, so say so rather than reporting a clean picture.
-        if diagram.nodes.is_empty()
-            && regex!(r#"class="[^"]*(?-u:\b)diagram-node(?-u:\b)"#).is_match(diagram.raw)
-        {
+        if diagram.nodes.is_empty() && node_class.is_match(diagram.raw) {
             errors.push(format!("{name}: diagram has diagram nodes but no <rect class=\"tile\">; the node shape in docs/diagram-geometry.md is what the fit rules measure"));
             continue;
         }
@@ -1334,10 +1333,7 @@ const SECRET_PATTERNS: [(&str, &str); 7] = [
     ),
     // Google API keys are AIza plus exactly 35 characters, with `-` and
     // `_` mixed into the body.
-    (
-        r"(?-u:\b)AIza[0-9A-Za-z_-]{35}(?-u:\b)",
-        "Google API key",
-    ),
+    (r"(?-u:\b)AIza[0-9A-Za-z_-]{35}(?-u:\b)", "Google API key"),
 ];
 
 // High-signal shapes only. The bare word "secret" is not evidence of a leak.

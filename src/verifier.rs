@@ -442,7 +442,11 @@ fn check_index<'a>(index: &'a Map<String, Value>, errors: &mut Vec<String>) -> H
                 errors,
             ) {
                 if let Some(id) = file.get("id").and_then(Value::as_str) {
-                    file_ids.insert(id);
+                    if !file_ids.insert(id) {
+                        errors.push(format!(
+                            "index.json.files[{i}].id \"{id}\" is duplicated; file ids must be unique"
+                        ));
+                    }
                 }
             }
             require_string(
@@ -497,7 +501,11 @@ fn check_index<'a>(index: &'a Map<String, Value>, errors: &mut Vec<String>) -> H
             errors,
         ) {
             if let Some(id) = concept.get("id").and_then(Value::as_str) {
-                concept_ids.insert(id);
+                if !concept_ids.insert(id) {
+                    errors.push(format!(
+                        "index.json.concepts[{i}].id \"{id}\" is duplicated; concept ids must be unique"
+                    ));
+                }
             }
         }
         require_string(

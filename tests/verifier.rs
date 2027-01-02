@@ -68,6 +68,31 @@ fn a_dangling_relationship_is_reported_with_its_value() {
 }
 
 #[test]
+fn duplicate_file_and_concept_ids_are_reported() {
+    // Ids are reference targets, so a repeat makes every reference to it
+    // ambiguous instead of resolving to one entry.
+    let mut index = example_index();
+    let file_at = index["files"].as_array().unwrap().len();
+    let concept_at = index["concepts"].as_array().unwrap().len();
+    let file = index["files"][0].clone();
+    let concept = index["concepts"][0].clone();
+    index["files"].as_array_mut().unwrap().push(file);
+    index["concepts"].as_array_mut().unwrap().push(concept);
+    let errors = errors_with("index.json", Value::String(index.to_string()));
+    assert_eq!(
+        errors,
+        [
+            format!(
+                "index.json.files[{file_at}].id \"file-handler\" is duplicated; file ids must be unique"
+            ),
+            format!(
+                "index.json.concepts[{concept_at}].id \"concept-request\" is duplicated; concept ids must be unique"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_bad_confidence_is_quoted_like_json() {
     let mut index = example_index();
     index["concepts"][0]["confidence"] = json!(1.0);
